@@ -1,0 +1,42 @@
+[project]
+name = "ship-classification-efficientnet"
+version = "0.1.0"
+description = "Schiffsklassifikation mit Modified EfficientNet-B2"
+readme = "README.md"
+authors = [
+    { name = "LuiseNeumann", email = "luise.neumann@st.ovgu.de" }
+]
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "torch>=2.7,<3",
+    "torchvision>=0.22,<1",
+    "numpy==2.2.6",
+    "pandas>=2.0,<3",
+    "Pillow>=10,<13",
+    "scikit-learn>=1.3,<2",
+    "matplotlib>=3.7,<4",
+    "seaborn>=0.13,<1",
+    "tqdm>=4.66,<5",
+]
+
+[project.scripts]
+ship-classification-efficientnet = "ship_classification_efficientnet:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cnn", "auswertung", "ship_classification_efficientnet"]
+
+[tool.setuptools.package-dir]
+ship_classification_efficientnet = "src/ship_classification_efficientnet"
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cu128", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

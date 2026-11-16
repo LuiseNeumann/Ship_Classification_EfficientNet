@@ -1,0 +1,17 @@
+README.md
+pyproject.toml
+auswertung/__init__.py
+auswertung/evaluate.py
+cnn/__init__.py
+cnn/config.py
+cnn/dataset.py
+cnn/model.py
+cnn/train.py
+ship_classification_efficientnet.egg-info/PKG-INFO
+ship_classification_efficientnet.egg-info/SOURCES.txt
+ship_classification_efficientnet.egg-info/dependency_links.txt
+ship_classification_efficientnet.egg-info/entry_points.txt
+ship_classification_efficientnet.egg-info/requires.txt
+ship_classification_efficientnet.egg-info/top_level.txt
+src/ship_classification_efficientnet/__init__.py
+tests/test_metrics.py

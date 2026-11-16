@@ -1,0 +1,2 @@
+[console_scripts]
+ship-classification-efficientnet = ship_classification_efficientnet:main

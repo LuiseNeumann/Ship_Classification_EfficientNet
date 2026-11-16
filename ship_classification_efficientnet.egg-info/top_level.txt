@@ -1,0 +1,3 @@
+auswertung
+cnn
+ship_classification_efficientnet
