@@ -24,6 +24,14 @@ Ship_Classification_EfficientNet/
 │   ├── evaluate.py
 │   └── results/             # automatisch erzeugt
 ├── models/                  # automatisch gespeicherte Gewichte
+├── optuna_search/           # separate Hyperparametersuche, eigene Ergebnisse
+├── xai/
+│   ├── gradcam/             # bisherige Implementierung und Beispiele
+│   ├── vanilla_gradient/
+│   ├── smoothgrad/
+│   ├── integrated_gradients/
+│   ├── layercam/
+│   └── overview/            # gemeinsame Übersichten; Einzelresultate je Methode in results/
 ├── tests/
 ├── main.py
 ├── requirements.txt
@@ -38,6 +46,14 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 Unter macOS/Linux stattdessen: `source .venv/bin/activate`.
+
+### Startpunkte und generierte Dateien
+
+`python main.py` und der nach Paketinstallation verfügbare Befehl `ship-classification-efficientnet` starten beide direkt `cnn.train.main`. Der zusätzliche dreizeilige Weiterleitungs-Wrapper unter `src/` wurde entfernt; ein zweiter Quellcodeordner ist dafür nicht nötig.
+
+`*.egg-info/` enthält automatisch erzeugte Paketmetadaten, keinen zusätzlichen Modellcode. Diese Dateien werden nicht mehr im Projekt gepflegt und sind in `.gitignore` ausgeschlossen. Bei einer erneuten Installation bzw. einem Paketbau können sie wieder entstehen; die installierte Umgebung besitzt zusätzlich ihre eigenen notwendigen Metadaten unter `.venv/`.
+
+Die einzigen absichtlich leeren Dateien sind die `.gitkeep`-Platzhalter unter `data/raw/`, `data/splits/` und `models/`. Sie sorgen dafür, dass die Ordner auch ohne die ignorierten Daten und Gewichte in Git erhalten bleiben.
 
 1. Datensatz gemäß [`data/DATEN_DOWNLOAD.md`](data/DATEN_DOWNLOAD.md) downloaden und in `data/raw/` ablegen.
 2. Vom Projektstamm aus:
@@ -54,6 +70,70 @@ python main.py --batch-size 16
 ```
 Ohne Internet kann das automatische Laden der ImageNet-Gewichte fehlschlagen. `--no-pretrained` trainiert stattdessen von zufälliger Initialisierung, **ist aber kein Transfer Learning und keine papergetreue Einstellung**.
 
+## Einstellungen einzeln vergleichen
+
+Die Architektur bleibt bei allen Versuchen identisch: `1408 → 256 → 256 → 5` gemäß Tabelle 4. Seed 42, Split-CSV-Dateien, Bildvorverarbeitung, Adam, Dropout 0.5, maximal 20 Epochen und Patience 3 bleiben ebenfalls gleich. Jeder Versuch startet neu von den ImageNet-Gewichten und demselben initialisierten Klassifikationskopf, nicht vom Ergebnis des Vorgängers.
+
+Der ursprüngliche Lauf liegt unverändert unter `auswertung/results/`; eine zusätzliche Sicherung einschließlich Checkpoint liegt unter `auswertung/results/ablation/00_baseline/`. Batchgröße 128 ohne AMP führte auf der lokalen 16-GB-GPU zu einem CUDA-Speicherfehler (`01_batch128/`). Deshalb wird AMP zunächst separat kontrolliert und dann für die folgenden Versuche beibehalten.
+
+Die folgenden Befehle wurden **nacheinander**, jeweils nach Abschluss des vorigen Laufs, ausgeführt:
+
+```bash
+python main.py --batch-size 32 --lr 0.003 --amp --skip-test --output-dir auswertung/results/ablation/01a_amp_control_batch32
+python main.py --batch-size 128 --lr 0.003 --amp --skip-test --output-dir auswertung/results/ablation/01b_amp_batch128
+python main.py --batch-size 128 --lr 0.003 --amp --class-weights --skip-test --output-dir auswertung/results/ablation/02_class_weights
+python main.py --batch-size 128 --lr 0.0003 --amp --class-weights --skip-test --output-dir auswertung/results/ablation/03_lower_lr
+```
+
+Für Wiederholungen **neue Ordnernamen** verwenden: Ein nicht leerer expliziter `--output-dir` wird nicht überschrieben. Im aktivierten virtuellen Environment funktioniert `python`; unter Linux kann alternativ direkt `.venv/bin/python` verwendet werden.
+
+- `--amp`: Mixed-Precision-Training (Float16-Autocast mit GradScaler) auf CUDA; Validierung und Test bleiben Float32. Das ist eine dokumentierte technische Abweichung, keine im Paper spezifizierte Einstellung.
+- `--class-weights`: Gewichte `N / (5 × n_klasse)` ausschließlich aus den **Trainingslabels**. Das ersetzt nicht das im Paper erwähnte Trimmen der Daten. Der Validierungsfehler bleibt für alle Versuche ungewichtet; gewichtete Trainings-Loss-Werte sind nicht direkt mit ungewichteten vergleichbar.
+- `--lr 0.0003`: bewusste Abweichung von den `0.003` im Paper, um den Einfluss der Lernrate separat zu untersuchen.
+- `--skip-test`: speichert Konfiguration, Verlauf, Kurven, `training_summary.json` und den besten Checkpoint, ohne die Testdaten auszuwerten. Die Testauswertung erfolgt erst für den anhand der Validierung ausgewählten Versuch.
+
+Vergleich der abgeschlossenen Versuche:
+
+```bash
+python -m auswertung.compare_experiments
+```
+
+Die Tabelle und `auswertung/results/ablation/comparison.json` verwenden die **Validierungsgenauigkeit des nach kleinstem Validierungsfehler ausgewählten Checkpoints**, nicht den höchsten beliebigen Accuracy-Wert im Verlauf. Differenzen beziehen sich auf den unmittelbar vorherigen abgeschlossenen Versuch. Es handelt sich um einen schrittweisen Vergleich mit einem Seed, nicht um einen Nachweis statistischer Signifikanz oder ein vollständiges faktorielles Experiment. Architektur und Paper-Ergebnis werden damit nicht als exakt reproduziert behauptet.
+
+Erst nach der Auswahl anhand dieser Tabelle kann der gewählte Checkpoint ohne erneutes Training auf dem Testset ausgewertet werden: `python -m auswertung.evaluate_checkpoint --run-dir PFAD_ZUM_GEWAEHLTEN_VERSUCH`. Vorhandene Testresultate werden dabei nicht überschrieben. Anschließend keine neuen Einstellungen anhand dieses Testergebnisses auswählen.
+
+### Ergebnis des durchgeführten Vergleichs (Seed 42)
+
+| Versuch | Änderung gegenüber dem Vorgänger | Val-Accuracy am Best-Loss-Checkpoint | Differenz |
+|---|---|---:|---:|
+| `00_baseline` | Ausgangslauf: Batch 32, Float32, keine Gewichte, LR 0.003 | 88.81 % | – |
+| `01a_amp_control_batch32` | nur AMP eingeschaltet | 90.62 % | +1.81 Prozentpunkte |
+| `01b_amp_batch128` | nur Batchgröße auf 128 erhöht | 90.83 % | +0.21 Prozentpunkte |
+| `02_class_weights` | nur Klassengewichte ergänzt | 91.26 % | +0.43 Prozentpunkte |
+| `03_lower_lr` | nur Lernrate auf 0.0003 gesenkt | 93.28 % | +2.03 Prozentpunkte |
+
+Der nach diesen Validierungswerten ausgewählte Versuch `03_lower_lr` erreichte bei der abschließenden Testauswertung **93.50 % Accuracy** und **94.31 % Macro-F1** auf 938 Bildern. Der ursprüngliche Lauf hatte 89.45 % Test-Accuracy; die Verbesserung beträgt **4.05 Prozentpunkte**. Nur der ausgewählte neue Versuch wurde auf dem Testset ausgewertet. Die Auswahl wurde vorher in `auswertung/results/ablation/selection.json` festgehalten.
+
+Sein Checkpoint liegt unter `auswertung/results/ablation/03_lower_lr/best_efficientnet_b2.pt` (beste Loss-Epoche: 3; Early Stopping nach Epoche 6). Der ursprüngliche Checkpoint unter `models/best_efficientnet_b2.pt` wurde nicht ersetzt. Die Unterschiede sind Ergebnisse dieses einen kontrollierten Laufs je Einstellung, keine allgemeine Garantie für dieselbe Verbesserung bei anderen Seeds.
+
+## Separate Optuna-Hyperparametersuche
+
+**Vorher/Nachher-Übersicht:** [`optuna_search/HYPERPARAMETER_VERGLEICH.md`](optuna_search/HYPERPARAMETER_VERGLEICH.md). Diese Zusammenfassung ist versionierbar; die einzelnen Trials und übrigen Optuna-Ausgaben bleiben per `.gitignore` lokal.
+
+Die neue Suche liegt vollständig unter [`optuna_search/`](optuna_search/README.md), mit eigenen Checkpoints und einer SQLite-Studie unter `optuna_search/results/`. Start: `python -m optuna_search --evaluate-best` (nach Installation der neuen Abhängigkeiten). Budget: 20 Trials mit maximal 30 Epochen, Early Stopping und Pruning. Optimiert wird ausschließlich auf der Validation; nur der finale Gewinner wird getestet. Ziel sind 97 % Accuracy, ohne Garantie. Die bisherigen Ergebnisse und `ablation/selection.json` bleiben unverändert. Details zu Suchraum, verändertem Auswahlkriterium, Fortsetzen und Grenzen stehen in der verlinkten Anleitung.
+
+**Abgeschlossenes Ergebnis:** 9 vollständige und 11 geprunte Trials, keine fehlgeschlagenen Versuche. Ausgewählt wurde Trial 008, Epoche 11 mit **96.80 % Validierungsgenauigkeit**. Sein einziger Testlauf ergab **95.74 % Accuracy (898/938)** und **96.25 % Macro-F1**: **+2.24 Prozentpunkte** gegenüber dem bisherigen ausgewählten Modell, aber das 97-%-Ziel wurde nicht erreicht. Der Checkpoint liegt unter `optuna_search/results/study_01/trials/trial_008/best_efficientnet_b2.pt`; Auswahl und Endergebnis unter `optuna_search/results/study_01/{selection,final_result}.json`. Der bereits früher verwendete Testsplit ist kein neuer unabhängiger Holdout; nach diesem Ergebnis wurden keine weiteren Einstellungen ausprobiert. Die bisherige XAI-Standardauswahl bleibt unverändert; den Optuna-Checkpoint dort explizit mit `--checkpoint` angeben.
+
+## XAI: Methodenvergleich
+
+Das gespeicherte Modell ohne neues Training erklären:
+
+```bash
+python -m xai --image data/raw/train/images/1010906.jpg --method all
+```
+
+Standardmäßig wird der anhand der Validierung ausgewählte Checkpoint verwendet. Grad-CAM liegt einschließlich der bisherigen Beispiele unter `xai/gradcam/`. Ergänzt sind Vanilla Gradient, SmoothGrad, Integrated Gradients und LayerCAM sowie eine frühere Grad-CAM-Schicht als Auflösungskontrolle. Auch bei `--method all` werden die Einzelresultate jeweils unter `xai/<methode>/results/<lauf>/` abgelegt. Die frühere Grad-CAM-Schicht erhält dort den Suffix `_highres`; nur die gemeinsamen Gegenüberstellungen und ihr Index liegen unter `xai/overview/<lauf>/`. Der bisherige Ordner `xai/comparisons/` wurde verlustfrei aufgeteilt. Einzelmethoden sind z. B. mit `--method vanilla_gradient` möglich. Ohne Methodenangabe bzw. mit `python -m xai.gradcam ...` wird weiterhin Grad-CAM verwendet. Eine höhere Auflösung oder schärfere Darstellung beweist keine bessere Erklärung. Quellen, Optionen und Grenzen: [`xai/README.md`](xai/README.md).
+
 ## Implementierung und offen gelegte Entscheidungen
 | Aspekt | Im Paper 2023 | Dieses Projekt |
 |---|---|---|
@@ -61,8 +141,8 @@ Ohne Internet kann das automatische Laden der ImageNet-Gewichte fehlschlagen. `-
 | ImageNet | vortrainierte Gewichte | torchvision EfficientNet_B2_Weights.IMAGENET1K_V1 |
 | Bildgröße | 224 × 224 (Abschnitt 4.3) | 224 × 224 (bilineare Resize) |
 | Split | 70/15/15 | stratifiziert mit Seed 42 (Split-IDs nicht publiziert) |
-| Datenbalance | Klassen mit >900 Samples werden reduziert, weitere Augmentation erwähnt | **kein** Trimmen auf 900 oder synthetische Offline-Bilder; zunächst alle 6252 gelabelten Bilder; damit eine explizite Abweichung |
-| Augmentation | beschrieben, aber ohne vollständig reproduzierbare Detailparameter | horizontales Flip p=0.5 ausschließlich im Training (eigene Entscheidung) |
+| Datenbalance | Klassen mit >900 Samples werden reduziert, weitere Augmentation erwähnt | **kein** Trimmen auf 900 oder synthetische Offline-Bilder; alle 6252 gelabelten Bilder; optionale Trainings-Loss-Gewichtung mit `--class-weights`, ebenfalls eine explizite Abweichung |
+| Augmentation | Abb. 3 zeigt horizontales Flip mit p=0.5 | horizontales Flip p=0.5 ausschließlich im Training; identische Zufallsaugmentation wird nicht auf Validation/Test angewandt |
 | Normierung | Mittelwert und Standardabweichung nicht konkret genannt | ImageNet mean/std passend zu Pretraining |
 | Optimizer | Adam | Adam |
 | Learning rate | 0.003 nach PSO | 0.003 fix; PSO nicht implementiert |

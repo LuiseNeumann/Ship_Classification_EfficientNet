@@ -1,8 +1,16 @@
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
 data/raw/*
 !data/raw/.gitkeep
 data/splits/*.csv
 models/*.pt
 auswertung/results/
+xai/results/
+xai/*/results/
+xai/comparisons/
+xai/overview/
+# Optuna-Ausgaben nur lokal: einzelne Trials, Checkpoints, SQLite-Datenbank, Logs und Locks.
+# Code und Markdown-Übersichten unter optuna_search/ bleiben versionierbar.
+/optuna_search/results/

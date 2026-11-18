@@ -18,4 +18,5 @@ class Config:
     freeze_backbone: bool = False  # not specified unambiguously in paper
     pretrained: bool = True
     use_class_weights: bool = False
+    amp: bool = False  # optional mixed precision to fit larger batches on a local GPU
     device: str = 'auto'

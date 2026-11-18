@@ -17,20 +17,29 @@ dependencies = [
     "matplotlib>=3.7,<4",
     "seaborn>=0.13,<1",
     "tqdm>=4.66,<5",
+    "optuna>=4.5,<5",
+    "filelock>=3.12,<5",
 ]
 
 [project.scripts]
-ship-classification-efficientnet = "ship_classification_efficientnet:main"
+ship-classification-efficientnet = "cnn.train:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["cnn", "auswertung", "ship_classification_efficientnet"]
-
-[tool.setuptools.package-dir]
-ship_classification_efficientnet = "src/ship_classification_efficientnet"
+packages = [
+    "cnn",
+    "auswertung",
+    "optuna_search",
+    "xai",
+    "xai.gradcam",
+    "xai.vanilla_gradient",
+    "xai.smoothgrad",
+    "xai.integrated_gradients",
+    "xai.layercam",
+]
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cu128", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
